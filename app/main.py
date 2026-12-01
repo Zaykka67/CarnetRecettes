@@ -35,6 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 
 from .free_import import OCR_AVAILABLE, ocr_image, parse_ingredient, parse_recipe_text
+from . import nutrition
 from .shopping import AISLES, aisle_of, display_qty, key_of, to_base
 VIDEO_MODE = os.getenv("GEMINI_VIDEO_MODE", "fast").strip().lower()   # fast = son + images, full = vidéo entière
 from .video_ai import GEMINI_API_KEY, GeminiError, extract_media, gemini_generate, ytdlp_fetch
@@ -164,7 +165,9 @@ def clean_recipe(d: dict) -> dict:
         "cookMin": _int(d.get("cookMin")),
         "servings": _int(d.get("servings")) or None,
         "ingredients": [
-            {"qty": _num(i.get("qty")), "unit": _s(i.get("unit"), 30), "name": _s(i.get("name"), 200)}
+            {"qty": _num(i.get("qty")), "unit": _s(i.get("unit"), 30), "name": _s(i.get("name"), 200),
+             **({"food": int(i["food"])} if str(i.get("food") or "").isdigit() else {}),
+             **({"g1": round(float(_num(i.get("g1"))), 2)} if _num(i.get("g1")) else {})}
             for i in (d.get("ingredients") or [])[:80]
             if isinstance(i, dict) and _s(i.get("name"))
         ],
@@ -442,6 +445,24 @@ async def regenerate_invite(request: Request):
 
 
 # ---- Recettes ----------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Calories et macros (table Ciqual)
+# --------------------------------------------------------------------------
+@app.post("/api/nutrition")
+async def api_nutrition(request: Request):
+    data = await request.json()
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise HTTPException(400, "Liste d'ingrédients attendue")
+    items = [i for i in items if isinstance(i, dict)]
+    return {"items": await asyncio.to_thread(nutrition.analyse, items), "source": nutrition.SOURCE}
+
+
+@app.get("/api/nutrition/search")
+async def api_nutrition_search(q: str = ""):
+    return {"items": await asyncio.to_thread(nutrition.search, q[:80])}
+
+
 @app.get("/api/recipes")
 async def list_recipes(request: Request):
     with db() as c:
@@ -481,6 +502,8 @@ async def patch_recipe(rid: str, request: Request):
     body = await request.json()
     if "favorite" in body:
         old["favorite"] = bool(body["favorite"])
+    if isinstance(body.get("ingredients"), list):
+        old["ingredients"] = body["ingredients"]
     data = clean_recipe(old)
     with db() as c:
         c.execute("UPDATE recipes SET data=?, updated_at=? WHERE id=? AND user_id=?",

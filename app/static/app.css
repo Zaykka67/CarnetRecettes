@@ -356,3 +356,31 @@ html,body{overflow-x:hidden}
 .pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;background:transparent;color:var(--muted);border-radius:50%;display:grid;place-items:center;cursor:pointer}
 .pw-eye:hover{background:var(--soft);color:var(--ink)}
 .pw-eye svg{width:20px;height:20px}
+
+/* Calories et macros */
+.ing-list .txt{flex:1;min-width:0}
+.ing-list .kc{flex:none;margin-left:auto;border:0;background:var(--soft);color:var(--muted);font-size:.76rem;font-weight:600;border-radius:999px;padding:3px 9px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ing-list .kc.unk{color:var(--summer);background:color-mix(in srgb,var(--summer) 14%, transparent)}
+.ing-list .done .kc{opacity:.5}
+.nutri{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.nutri-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.nutri-head span{font-size:.74rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+.nutri-head b,.nut-big{font-family:var(--display);font-weight:400;font-size:2rem;line-height:1;font-variant-numeric:tabular-nums}
+.nutri-head small,.nut-big small{font-family:var(--body);font-size:.8rem;color:var(--muted)}
+.macros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.macro{background:var(--soft);border-radius:10px;padding:8px 10px;border-left:0}
+.macro .k{font-size:.7rem;color:var(--c);text-transform:uppercase;letter-spacing:.05em;font-weight:650}
+.macro .v{font-weight:650;font-variant-numeric:tabular-nums}
+.nutri-foot{font-size:.78rem;color:var(--muted);margin:10px 0 0;line-height:1.4}
+.nut-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.nut-sub{margin:4px 0 0 !important;font-size:.85rem !important}
+.nut-warn{color:var(--summer) !important;font-size:.9rem !important}
+.nut-food{display:grid;gap:2px;background:var(--soft);border-radius:10px;padding:8px 10px;font-size:.88rem}
+.nut-food span{color:var(--muted);font-size:.8rem}
+.nut-list{list-style:none;margin:0;padding:0;max-height:200px;overflow-y:auto;display:grid;gap:2px}
+.nut-list:empty{display:none}
+.nut-list button{width:100%;display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;background:transparent;padding:8px 10px;border-radius:8px;font-size:.88rem}
+.nut-list button:hover{background:var(--soft)}
+.nut-list small{color:var(--muted);white-space:nowrap}
+.nut-live{margin:4px 0 0;font-size:.85rem;color:var(--muted);min-height:1.2em}
+.nut-live b{color:var(--ink);font-weight:650}

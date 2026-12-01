@@ -515,7 +515,8 @@ function renderDetail(){
       </div>
       <div class="r-cols">
         <section><h3>Ingrédients</h3>
-          ${(r.ingredients||[]).length? `<ul class="ing-list">${r.ingredients.map((i,k)=>{const d=ingDisplay(i,factor); return `<li data-ing="${k}" class="${det.ing.has(k)?'done':''}"><span class="check"></span><span class="txt">${d.q?`<span class="q">${esc(d.q)}</span> `:''}${esc(d.t)}</span></li>`;}).join('')}</ul>
+          ${(r.ingredients||[]).length? `<ul class="ing-list">${r.ingredients.map((i,k)=>{const d=ingDisplay(i,factor); return `<li data-ing="${k}" class="${det.ing.has(k)?'done':''}"><span class="check"></span><span class="txt">${d.q?`<span class="q">${esc(d.q)}</span> `:''}${esc(d.t)}</span>${kcalChip(i,k,factor)}</li>`;}).join('')}</ul>
+          ${nutBlock(r, factor, base? cur : 0)}
           <button class="btn primary shop-cta" type="button" data-act="add-shop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><circle cx="10" cy="20.5" r="1.3"/><circle cx="17" cy="20.5" r="1.3"/></svg> Ajouter à la liste de courses</button>`:'<p class="hint" style="color:var(--muted)">Aucun ingrédient saisi.</p>'}
         </section>
         <section><h3>Préparation</h3>
@@ -532,7 +533,138 @@ function renderDetail(){
       </div>
     </div>`;
   s.querySelector('.ttl').textContent=r.title;
+  if((r.ingredients||[]).some(i=>!nutCache.has(nutKey(i)))){
+    const id=r.id; ensureNut(r.ingredients).then(ch=>{ nutOff=false; if(ch && det.id===id && !s.hidden){ const st=s.scrollTop; renderDetail(); s.scrollTop=st; } }).catch(()=>{ if(!nutOff){ nutOff=true; if(det.id===id && !s.hidden) renderDetail(); } });
+  }
 }
+
+/* ---------- Calories et macros (table Ciqual) ---------- */
+const nutCache=new Map(); let nutOff=false;
+const nutKey=i=>[(i.name||'').trim().toLowerCase(), i.unit||'', i.food||'', i.g1||''].join('|');
+async function ensureNut(ings){
+  const miss=[], seen=new Set();
+  for(const i of ings||[]){ const k=nutKey(i); if(!nutCache.has(k) && !seen.has(k) && (i.name||'').trim()){ seen.add(k); miss.push(i); } }
+  if(!miss.length) return false;
+  const res=await api('/api/nutrition', jsonOpts('POST',{items:miss.map(i=>({name:i.name, unit:i.unit||'', food:i.food||null, g1:i.g1||null}))}));
+  miss.forEach((i,k)=>nutCache.set(nutKey(i), res.items[k]));
+  return true;
+}
+function nutCalc(food, g){ return {g, kcal:g*food.kcal/100, p:g*food.p/100, gl:g*food.g/100, l:g*food.l/100}; }
+function nutOf(i, factor=1){
+  const n=nutCache.get(nutKey(i));
+  if(!n) return {state:'load'};
+  if(n.zero) return {state:'zero', kcal:0};
+  if(!n.food) return {state:'unknown'};
+  const q=(i.qty==null||i.qty==='')? null : +i.qty*factor;
+  if(q==null) return {state:'noqty', food:n.food, g1:n.g1};
+  if(!n.g1) return {state:'nog', food:n.food};
+  return {state:'ok', food:n.food, g1:n.g1, ...nutCalc(n.food, q*n.g1)};
+}
+function nutTotal(ings, factor=1){
+  const t={kcal:0,p:0,gl:0,l:0,missing:0,load:false};
+  (ings||[]).forEach(i=>{ const r=nutOf(i,factor);
+    if(r.state==='ok'){ t.kcal+=r.kcal; t.p+=r.p; t.gl+=r.gl; t.l+=r.l; }
+    else if(r.state==='load') t.load=true;
+    else if(r.state!=='zero') t.missing++; });
+  return t;
+}
+const kc=n=>Math.round(n).toLocaleString('fr-FR');
+const gr=n=>n<10? (Math.round(n*10)/10).toLocaleString('fr-FR') : kc(n);
+function kcalChip(i,k,factor){
+  const r=nutOf(i,factor);
+  if(r.state==='zero' || (nutOff && r.state==='load')) return '';
+  if(r.state==='load') return `<button class="kc" type="button" data-act="nut" data-k="${k}">…</button>`;
+  if(r.state==='ok') return `<button class="kc" type="button" data-act="nut" data-k="${k}">${kc(r.kcal)} kcal</button>`;
+  return `<button class="kc unk" type="button" data-act="nut" data-k="${k}" aria-label="Calories à préciser">?</button>`;
+}
+function nutBlock(r, factor, persons){
+  const t=nutTotal(r.ingredients, factor);
+  if(t.load && nutOff) return '';
+  if(t.load) return `<div class="nutri"><p class="nutri-foot" style="margin:0">Calcul des calories…</p></div>`;
+  if(!t.kcal) return '';
+  const per=persons? 1/persons : 1;
+  const macro=(k,v,c)=>`<div class="macro" style="--c:${c}"><div class="k">${k}</div><div class="v">${gr(v*per)} g</div></div>`;
+  return `<div class="nutri">
+    <div class="nutri-head"><span>${persons?'Par personne':'Recette entière'}</span><b>${kc(t.kcal*per)} <small>kcal</small></b></div>
+    <div class="macros">${macro('Protéines',t.p,'var(--winter)')}${macro('Glucides',t.gl,'var(--summer)')}${macro('Lipides',t.l,'var(--autumn)')}</div>
+    <p class="nutri-foot">${persons?`Recette entière : ${kc(t.kcal)} kcal pour ${persons} pers. · `:''}${t.missing?`${t.missing} ingrédient${t.missing>1?'s':''} non compté${t.missing>1?'s':''} (touche « ? » pour préciser) · `:''}Source : table Ciqual (Anses)</p>
+  </div>`;
+}
+
+/* Fenêtre de réglage d'un ingrédient */
+let nd=null; // {rid,k,factor,name,unit,qty,food,g1,q,results}
+const MASS_U=['g','kg','mg','ml','cl','dl','l'];
+function openNut(k){
+  const r=recipes.find(x=>x.id===det.id); if(!r) return;
+  const i=r.ingredients[k]; const base=+r.servings||0, cur=det.servings||base, factor= base&&cur? cur/base : 1;
+  const n=nutCache.get(nutKey(i))||{};
+  nd={rid:r.id, k, factor, name:i.name, unit:i.unit||'', qty:(i.qty==null||i.qty==='')? '' : String(Math.round(i.qty*factor*100)/100).replace('.',','),
+      food:n.food||null, g1:n.g1||null, g1Orig:n.g1||null, q:'', results:[]};
+  renderNut();
+}
+function nutResultHTML(){
+  const unitLbl=nd.unit||'pièce';
+  if(!nd.food) return `<p class="nut-warn">Choisis l'aliment correspondant ci-dessous.</p>`;
+  const q=parseFloat(String(nd.qty).replace(',','.'));
+  if(isNaN(q)) return `<p class="nut-warn">Indique une quantité pour calculer.</p>`;
+  if(!nd.g1) return `<p class="nut-warn">Indique le poids d'1 ${esc(unitLbl)} pour calculer.</p>`;
+  const v=nutCalc(nd.food, q*nd.g1);
+  return `<div class="nut-big">${kc(v.kcal)} <small>kcal</small></div>
+    <p class="nut-sub">${gr(v.g)} g · Protéines ${gr(v.p)} g · Glucides ${gr(v.gl)} g · Lipides ${gr(v.l)} g</p>`;
+}
+function renderNut(){
+  const needG1=!MASS_U.includes((nd.unit||'').toLowerCase());
+  openDialog(`<h3>${esc(nd.name)}</h3>
+    <div class="nut-row">
+      <div class="field"><label for="nut-qty">Quantité${nd.unit?` (${esc(nd.unit)})`:''}</label><input class="input" id="nut-qty" inputmode="decimal" value="${esc(nd.qty)}"></div>
+      ${needG1?`<div class="field"><label for="nut-g1">Poids d'1 ${esc(nd.unit||'pièce')} (g)</label><input class="input" id="nut-g1" inputmode="decimal" value="${esc(nd.g1??'')}" placeholder="ex. 120"></div>`:''}
+    </div>
+    <div id="nut-res">${nutResultHTML()}</div>
+    <div class="field"><span class="lab">Aliment de référence</span>
+      ${nd.food?`<div class="nut-food"><b>${esc(nd.food.name)}</b><span>pour 100 g : ${kc(nd.food.kcal)} kcal · P ${gr(nd.food.p)} · G ${gr(nd.food.g)} · L ${gr(nd.food.l)}</span></div>`:''}
+      <input class="input" id="nut-q" placeholder="Chercher un autre aliment (ex. crème 30%)" value="${esc(nd.q)}" autocomplete="off">
+      <ul class="nut-list" id="nut-list">${nutListHTML()}</ul>
+    </div>
+    <div class="formbar"><button class="btn" type="button" data-act="close-dlg">Annuler</button><button class="btn primary" type="button" data-act="nut-save">Enregistrer</button></div>`);
+  $('#dlg-box').classList.add('wide');
+}
+function nutListHTML(){ return nd.results.map((f,k)=>`<li><button type="button" data-act="nut-pick" data-k="${k}"><span>${esc(f.name)}</span><small>${kc(f.kcal)} kcal</small></button></li>`).join(''); }
+let nutSearchT;
+document.addEventListener('input', e=>{
+  if(!nd || $('#dlg').hidden) return;
+  if(e.target.id==='nut-qty'){ nd.qty=e.target.value; $('#nut-res').innerHTML=nutResultHTML(); }
+  else if(e.target.id==='nut-g1'){ const v=parseFloat(e.target.value.replace(',','.')); nd.g1=isNaN(v)||v<=0? null : v; $('#nut-res').innerHTML=nutResultHTML(); }
+  else if(e.target.id==='nut-q'){ nd.q=e.target.value; clearTimeout(nutSearchT);
+    nutSearchT=setTimeout(async()=>{ const q=nd?.q.trim(); if(!q || q.length<2){ nd.results=[]; $('#nut-list').innerHTML=''; return; }
+      try{ const res=await api('/api/nutrition/search?q='+encodeURIComponent(q)); if(nd && nd.q.trim()===q){ nd.results=res.items; $('#nut-list').innerHTML=nutListHTML(); } }catch(err){ toast(err.message); } }, 250); }
+});
+async function saveNut(){
+  const r=recipes.find(x=>x.id===nd.rid); if(!r) return closeDialog();
+  const ings=r.ingredients.map(i=>({...i}));
+  const it=ings[nd.k], q=parseFloat(String(nd.qty).replace(',','.'));
+  it.qty= isNaN(q)? null : Math.round(q/nd.factor*100)/100;
+  if(nd.food) it.food=nd.food.code;
+  if(nd.g1 && nd.g1!==nd.g1Orig) it.g1=nd.g1; else if(!nd.g1) delete it.g1;
+  closeDialog();
+  try{ const rec=await api('/api/recipes/'+encodeURIComponent(r.id), jsonOpts('PATCH',{ingredients:ings})); upsertLocal(rec); renderDetail(); toast('Calories mises à jour'); }
+  catch(e){ toast(e.message); }
+}
+
+/* Total en direct dans l'éditeur */
+let edNutT;
+function edNutLater(){ clearTimeout(edNutT); edNutT=setTimeout(updateEdNut, 450); }
+async function updateEdNut(){
+  const box=$('#f-nut'); if(!box || !ed) return;
+  const ings=$('#f-ing').value.split('\n').map(parseIng).filter(Boolean);
+  const old=new Map((ed.draft.ingredients||[]).map(i=>[(i.name||'').trim().toLowerCase()+'|'+(i.unit||''), i]));
+  ings.forEach(i=>{ const o=old.get(i.name.trim().toLowerCase()+'|'+(i.unit||'')); if(o){ if(o.food) i.food=o.food; if(o.g1) i.g1=o.g1; } });
+  if(!ings.length){ box.textContent=''; return; }
+  try{ await ensureNut(ings); }catch{ return; }
+  if(!$('#f-nut')) return;
+  const t=nutTotal(ings), p=parseInt($('#f-serv').value,10);
+  box.innerHTML = t.kcal ? `≈ <b>${kc(t.kcal)} kcal</b> au total${p>0?` · <b>${kc(t.kcal/p)} kcal</b> par personne`:''}${t.missing?` · ${t.missing} non compté${t.missing>1?'s':''}`:''}` : '';
+}
+document.addEventListener('input', e=>{ if(e.target.id==='f-ing' || e.target.id==='f-serv') edNutLater(); });
 
 /* ---------- Éditeur ---------- */
 let ed=null; // {id, draft, photoFile, previewUrl, removePhoto, notice, saving}
@@ -542,6 +674,7 @@ function openEditor(draft, opts={}){
   ed={id:opts.id||null, draft:structuredClone(draft), photoFile:opts.photoFile||null, previewUrl:opts.photoFile?URL.createObjectURL(opts.photoFile):null, removePhoto:false, notice:opts.notice||'', saving:false};
   renderEditor(); const s=$('#editor'); s.hidden=false; s.scrollTop=0; lockScroll();
   if(opts.stepsText) $('#f-steps').value=opts.stepsText;
+  updateEdNut();
 }
 function closeEditor(){ if(ed?.previewUrl) URL.revokeObjectURL(ed.previewUrl); ed=null; $('#editor').hidden=true; lockScroll(); }
 function renderEditor(){
@@ -579,7 +712,7 @@ function renderEditor(){
         <div class="field"><label for="f-cook">Cuisson (min)</label><input class="input" id="f-cook" type="number" min="0" inputmode="numeric" value="${esc(d.cookMin)}"></div>
         <div class="field"><label for="f-serv">Personnes</label><input class="input" id="f-serv" type="number" min="1" inputmode="numeric" value="${esc(d.servings)}"></div>
       </div>
-      <div class="field"><label for="f-ing">Ingrédients</label><textarea class="input" id="f-ing" rows="8" placeholder="Une ligne par ingrédient&#10;200 g de farine&#10;3 œufs&#10;1 c. à s. d'huile d'olive">${esc((d.ingredients||[]).map(ingToLine).join('\n'))}</textarea>
+      <div class="field"><label for="f-ing">Ingrédients</label><textarea class="input" id="f-ing" rows="8" placeholder="Une ligne par ingrédient&#10;200 g de farine&#10;3 œufs&#10;1 c. à s. d'huile d'olive">${esc((d.ingredients||[]).map(ingToLine).join('\n'))}</textarea><p class="nut-live" id="f-nut"></p>
         <p class="hint">Mets la quantité en début de ligne pour pouvoir ajuster le nombre de personnes.</p></div>
       <div class="field"><label for="f-steps">Étapes</label><textarea class="input" id="f-steps" rows="8" placeholder="Une ligne par étape">${esc((d.steps||[]).join('\n'))}</textarea></div>
       <div class="field"><label for="f-tips">Astuce</label><textarea class="input" id="f-tips" rows="3" style="min-height:70px">${esc(d.tips)}</textarea></div>
@@ -596,7 +729,8 @@ function readEditor(){
   d.sourceUrl=$('#f-src').value.trim();
   const num=v=>{ const n=parseInt(v,10); return isNaN(n)||n<0? null : n; };
   d.prepMin=num($('#f-prep').value); d.cookMin=num($('#f-cook').value); d.servings=num($('#f-serv').value);
-  d.ingredients=$('#f-ing').value.split('\n').map(parseIng).filter(Boolean);
+  const prev=new Map((d.ingredients||[]).map(i=>[(i.name||'').trim().toLowerCase()+'|'+(i.unit||''), i]));
+  d.ingredients=$('#f-ing').value.split('\n').map(parseIng).filter(Boolean).map(i=>{ const o=prev.get(i.name.trim().toLowerCase()+'|'+(i.unit||'')); if(o){ if(o.food) i.food=o.food; if(o.g1) i.g1=o.g1; } return i; });
   d.steps=$('#f-steps').value.split('\n').map(cleanStep).filter(Boolean);
   d.tips=$('#f-tips').value.trim();
   d.tags=$('#f-tags').value.split(',').map(t=>t.trim().replace(/^#/,'')).filter(Boolean);
@@ -827,6 +961,9 @@ document.addEventListener('click', async ev=>{
     try{ await navigator.clipboard.writeText(text); toast('Liste copiée : colle-la dans un SMS ou une note'); }catch{ toast("Impossible de copier la liste sur cet appareil."); } }
   else if(a==='reset'){ ui.season='all'; ui.cat='all'; ui.fav=false; ui.q=''; $('#q').value=''; render(); }
   else if(a==='close-detail'){ closeDetail(); }
+  else if(a==='nut'){ openNut(+t.dataset.k); }
+  else if(a==='nut-pick'){ nd.food=nd.results[+t.dataset.k]; nd.q=''; nd.results=[]; renderNut(); }
+  else if(a==='nut-save'){ saveNut(); }
   else if(a==='serv-'||a==='serv+'){ const r=recipes.find(x=>x.id===det.id); const base=+r.servings||1; det.servings=Math.max(1,(det.servings||base)+(a==='serv+'?1:-1)); renderDetail(); }
   else if(a==='edit'){ const r=recipes.find(x=>x.id===det.id); if(r) openEditor(r,{id:r.id}); }
   else if(a==='delete'){ const r=recipes.find(x=>x.id===det.id); if(!r) return;
